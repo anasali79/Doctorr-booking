@@ -109,6 +109,18 @@ export class AuthController {
     return localUrl || vercelUrl || 'https://doctorbook-five.vercel.app';
   }
 
+  private extractRequestMeta(req: Request) {
+    const xff = req.headers['x-forwarded-for'];
+    const ipAddress =
+      typeof xff === 'string' && xff.trim()
+        ? xff.split(',')[0].trim()
+        : req.ip || req.socket?.remoteAddress || null;
+    return {
+      ipAddress,
+      userAgent: (req.headers['user-agent'] as string) || null,
+    };
+  }
+
   @Post('signup')
   async signup(
     @Body() signupDto: SignupDto,
@@ -116,7 +128,11 @@ export class AuthController {
     @Res() res: Response,
   ) {
     const clientOrigin = this.extractClientOrigin(req);
-    const result = await this.authService.signup(signupDto, clientOrigin);
+    const result = await this.authService.signup(
+      signupDto,
+      clientOrigin,
+      this.extractRequestMeta(req),
+    );
 
     return res.status(HttpStatus.CREATED).json({
       message: result.message,
@@ -127,8 +143,15 @@ export class AuthController {
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  async login(@Body() loginDto: LoginDto, @Res() res: Response) {
-    const result = await this.authService.login(loginDto);
+  async login(
+    @Body() loginDto: LoginDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const result = await this.authService.login(
+      loginDto,
+      this.extractRequestMeta(req),
+    );
 
     const isProd = process.env.NODE_ENV === 'production';
     // Save JWT in HTTP-only cookie

@@ -25,6 +25,7 @@ import { EmailService } from '../email/email.service';
 import { NotificationService } from '../notification/notification.service';
 import { NotificationType } from '../notification/enums/notification-type.enum';
 import { Optional } from '@nestjs/common';
+import { MonitoringService } from '../monitoring/monitoring.service';
 
 @Injectable()
 export class AdminService {
@@ -56,6 +57,9 @@ export class AdminService {
 
     @Optional()
     private readonly notificationService?: NotificationService,
+
+    @Optional()
+    private readonly monitoringService?: MonitoringService,
   ) {}
 
   // ─── Admin Authentication ───────────────────────────────────────────────────
@@ -63,15 +67,48 @@ export class AdminService {
   async login(
     email: string,
     password: string,
+    reqMeta?: { ipAddress?: string | null; userAgent?: string | null },
   ): Promise<{ token: string; user: object }> {
-    const user = await this.userRepo.findOne({ where: { email } });
+    const normalizedEmail = email.toLowerCase().trim();
+    const user = await this.userRepo.findOne({ where: { email: normalizedEmail } });
 
     if (!user || user.role !== Role.ADMIN) {
+      void this.monitoringService?.recordActivity({
+        source: 'BACKEND_RENDER',
+        category: 'AUTH',
+        action: 'ADMIN_LOGIN_FAILED',
+        actorEmail: normalizedEmail,
+        actorRole: user?.role || 'ANONYMOUS',
+        method: 'POST',
+        path: '/api/admin/auth/login',
+        statusCode: 401,
+        outcome: 'FAILED',
+        ipAddress: reqMeta?.ipAddress,
+        userAgent: reqMeta?.userAgent,
+        message: `Unauthorized admin login attempt for ${normalizedEmail}`,
+        errorReason: 'Invalid admin credentials or non-admin role',
+      });
       throw new UnauthorizedException('Invalid admin credentials');
     }
 
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
+      void this.monitoringService?.recordActivity({
+        source: 'BACKEND_RENDER',
+        category: 'AUTH',
+        action: 'ADMIN_LOGIN_FAILED',
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorRole: Role.ADMIN,
+        method: 'POST',
+        path: '/api/admin/auth/login',
+        statusCode: 401,
+        outcome: 'FAILED',
+        ipAddress: reqMeta?.ipAddress,
+        userAgent: reqMeta?.userAgent,
+        message: `Admin login failed (wrong password) for ${user.email}`,
+        errorReason: 'Invalid password',
+      });
       throw new UnauthorizedException('Invalid admin credentials');
     }
 
@@ -82,9 +119,25 @@ export class AdminService {
         targetType: null,
         targetId: null,
         reason: null,
-        metadata: { email },
+        metadata: { email: user.email },
       }),
     );
+
+    void this.monitoringService?.recordActivity({
+      source: 'BACKEND_RENDER',
+      category: 'AUTH',
+      action: 'ADMIN_LOGIN_SUCCESS',
+      actorUserId: user.id,
+      actorEmail: user.email,
+      actorRole: Role.ADMIN,
+      method: 'POST',
+      path: '/api/admin/auth/login',
+      statusCode: 200,
+      outcome: 'SUCCESS',
+      ipAddress: reqMeta?.ipAddress,
+      userAgent: reqMeta?.userAgent,
+      message: `System Admin ${user.email} signed in`,
+    });
 
     const token = this.jwtService.sign({
       sub: user.id,

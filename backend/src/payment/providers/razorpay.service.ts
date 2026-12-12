@@ -1,7 +1,8 @@
-import { Injectable, Logger, BadRequestException, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, Logger, BadRequestException, InternalServerErrorException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import Razorpay from 'razorpay';
+import { MonitoringService } from '../../monitoring/monitoring.service';
 import {
   IPaymentProvider,
   CreateOrderParams,
@@ -23,7 +24,11 @@ export class RazorpayService implements IPaymentProvider {
   private readonly razorpayInstance: Razorpay | null = null;
   private readonly isMockMode: boolean = false;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional()
+    private readonly monitoringService?: MonitoringService,
+  ) {
     this.keyId = this.configService.get<string>('RAZORPAY_KEY_ID') || '';
     this.keySecret = this.configService.get<string>('RAZORPAY_KEY_SECRET') || '';
     this.webhookSecret = this.configService.get<string>('RAZORPAY_WEBHOOK_SECRET') || '';
@@ -83,6 +88,10 @@ export class RazorpayService implements IPaymentProvider {
         notes: params.notes,
       });
 
+      void this.monitoringService?.reportServiceRecovery('PAYMENT_GATEWAY', null, {
+        provider: 'Razorpay',
+        mode: 'configured',
+      });
       return {
         id: order.id,
         amount: Number(order.amount),
@@ -91,7 +100,13 @@ export class RazorpayService implements IPaymentProvider {
         receipt: order.receipt ?? undefined,
       };
     } catch (error: any) {
-      this.logger.error('Razorpay order creation failed:', error?.error?.description || error.message);
+      const errMsg = error?.error?.description || error.message || 'Razorpay order creation failed';
+      this.logger.error('Razorpay order creation failed:', errMsg);
+      void this.monitoringService?.reportServiceFailure('PAYMENT_GATEWAY', errMsg, {
+        errorCode: error?.error?.code || 'RAZORPAY_ORDER_FAILED',
+        severity: 'CRITICAL',
+        details: { amount: params.amount, currency: params.currency },
+      });
       throw new BadRequestException(
         error?.error?.description || 'Failed to create payment order with provider',
       );
@@ -227,6 +242,10 @@ export class RazorpayService implements IPaymentProvider {
       }
 
       const refund = await this.razorpayInstance.payments.refund(params.paymentId, refundOptions);
+      void this.monitoringService?.reportServiceRecovery('PAYMENT_GATEWAY', null, {
+        provider: 'Razorpay',
+        mode: 'configured',
+      });
       return {
         id: refund.id,
         paymentId: refund.payment_id,
@@ -235,7 +254,13 @@ export class RazorpayService implements IPaymentProvider {
         status: refund.status,
       };
     } catch (error: any) {
-      this.logger.error(`Razorpay refund creation failed [${params.paymentId}]:`, error?.error?.description || error.message);
+      const errMsg = error?.error?.description || error.message || 'Razorpay refund failed';
+      this.logger.error(`Razorpay refund creation failed [${params.paymentId}]:`, errMsg);
+      void this.monitoringService?.reportServiceFailure('PAYMENT_GATEWAY', errMsg, {
+        errorCode: error?.error?.code || 'RAZORPAY_REFUND_FAILED',
+        severity: 'CRITICAL',
+        details: { paymentId: params.paymentId },
+      });
       throw new BadRequestException(error?.error?.description || 'Failed to process refund with payment gateway');
     }
   }

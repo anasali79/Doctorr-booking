@@ -148,9 +148,20 @@ export const clientAxios: AxiosInstance = axios.create({
 clientAxios.interceptors.response.use(
   (response: AxiosResponse) => response,
   (error: AxiosError) => {
-    const status = error.response?.status || 500;
+    const status = error.response?.status || 0;
     const message = extractErrorMessage(error);
-    return Promise.reject(new ApiError(status, message, error.response?.data, error.code));
+    if (typeof window !== 'undefined' && (status === 0 || status >= 500)) {
+      window.dispatchEvent(
+        new CustomEvent('careup:api-error', {
+          detail: {
+            url: error.config?.url || '',
+            status,
+            message,
+          },
+        }),
+      );
+    }
+    return Promise.reject(new ApiError(status || 500, message, error.response?.data, error.code));
   },
 );
 

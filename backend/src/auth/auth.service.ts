@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   BadRequestException,
   HttpStatus,
+  Optional,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
@@ -16,6 +17,7 @@ import { ForgotPasswordDto } from './dto/forgot-password.dto';
 import { ResetPasswordDto } from './dto/reset-password.dto';
 import { ResendVerificationDto } from './dto/resend-verification.dto';
 import { EmailService } from '../email/email.service';
+import { MonitoringService } from '../monitoring/monitoring.service';
 
 @Injectable()
 export class AuthService {
@@ -23,14 +25,36 @@ export class AuthService {
     private usersService: UsersService,
     private jwtService: JwtService,
     private emailService: EmailService,
+    @Optional()
+    private readonly monitoringService?: MonitoringService,
   ) {}
 
-  async signup(signupDto: SignupDto, clientOrigin?: string) {
+  async signup(
+    signupDto: SignupDto,
+    clientOrigin?: string,
+    reqMeta?: { ipAddress?: string | null; userAgent?: string | null },
+  ) {
     const { name, email, password, role } = signupDto;
+    const normalizedEmail = email.toLowerCase().trim();
 
     // Check if user already exists
-    const existingUser = await this.usersService.findByEmail(email.toLowerCase().trim());
+    const existingUser = await this.usersService.findByEmail(normalizedEmail);
     if (existingUser) {
+      void this.monitoringService?.recordActivity({
+        source: 'BACKEND_RENDER',
+        category: 'AUTH',
+        action: 'USER_SIGNUP_FAILED',
+        actorEmail: normalizedEmail,
+        actorRole: role,
+        method: 'POST',
+        path: '/api/auth/signup',
+        statusCode: 409,
+        outcome: 'FAILED',
+        ipAddress: reqMeta?.ipAddress,
+        userAgent: reqMeta?.userAgent,
+        message: `Signup rejected: email ${normalizedEmail} already exists`,
+        errorReason: 'User with this email already exists',
+      });
       throw new ConflictException('User with this email already exists');
     }
 
@@ -45,7 +69,7 @@ export class AuthService {
     // Create user (unverified by default)
     const user = await this.usersService.create({
       name,
-      email: email.toLowerCase().trim(),
+      email: normalizedEmail,
       password: hashedPassword,
       role,
       isEmailVerified: false,
@@ -57,6 +81,23 @@ export class AuthService {
     this.emailService
       .sendVerificationEmail(user.email, user.name, verificationToken, clientOrigin)
       .catch((err) => console.error('Failed to send verification email:', err));
+
+    void this.monitoringService?.recordActivity({
+      source: 'BACKEND_RENDER',
+      category: 'AUTH',
+      action: 'USER_SIGNUP',
+      actorUserId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      method: 'POST',
+      path: '/api/auth/signup',
+      statusCode: 201,
+      outcome: 'SUCCESS',
+      ipAddress: reqMeta?.ipAddress,
+      userAgent: reqMeta?.userAgent,
+      message: `New ${user.role} registered: ${user.email}`,
+      metadata: { name: user.name, role: user.role },
+    });
 
     // Notice: Do NOT issue JWT token until email is verified!
     return {
@@ -71,23 +112,74 @@ export class AuthService {
     };
   }
 
-  async login(loginDto: LoginDto) {
+  async login(
+    loginDto: LoginDto,
+    reqMeta?: { ipAddress?: string | null; userAgent?: string | null },
+  ) {
     const { email, password } = loginDto;
+    const normalizedEmail = email.toLowerCase().trim();
 
     // Find user
-    const user = await this.usersService.findByEmail(email.toLowerCase().trim());
+    const user = await this.usersService.findByEmail(normalizedEmail);
     if (!user) {
+      void this.monitoringService?.recordActivity({
+        source: 'BACKEND_RENDER',
+        category: 'AUTH',
+        action: 'USER_LOGIN_FAILED',
+        actorEmail: normalizedEmail,
+        actorRole: 'ANONYMOUS',
+        method: 'POST',
+        path: '/api/auth/login',
+        statusCode: 401,
+        outcome: 'FAILED',
+        ipAddress: reqMeta?.ipAddress,
+        userAgent: reqMeta?.userAgent,
+        message: `Login failed for unknown email ${normalizedEmail}`,
+        errorReason: 'Account not found',
+      });
       throw new UnauthorizedException('Invalid email or password');
     }
 
     // Verify password
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
+      void this.monitoringService?.recordActivity({
+        source: 'BACKEND_RENDER',
+        category: 'AUTH',
+        action: 'USER_LOGIN_FAILED',
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorRole: user.role,
+        method: 'POST',
+        path: '/api/auth/login',
+        statusCode: 401,
+        outcome: 'FAILED',
+        ipAddress: reqMeta?.ipAddress,
+        userAgent: reqMeta?.userAgent,
+        message: `Invalid password attempt for ${user.email}`,
+        errorReason: 'Invalid password',
+      });
       throw new UnauthorizedException('Invalid email or password');
     }
 
     // Block unverified users from logging in
     if (!user.isEmailVerified) {
+      void this.monitoringService?.recordActivity({
+        source: 'BACKEND_RENDER',
+        category: 'AUTH',
+        action: 'USER_LOGIN_BLOCKED',
+        actorUserId: user.id,
+        actorEmail: user.email,
+        actorRole: user.role,
+        method: 'POST',
+        path: '/api/auth/login',
+        statusCode: 403,
+        outcome: 'WARNING',
+        ipAddress: reqMeta?.ipAddress,
+        userAgent: reqMeta?.userAgent,
+        message: `Unverified login blocked for ${user.email}`,
+        errorReason: 'Email address is not verified',
+      });
       throw new ForbiddenException({
         statusCode: HttpStatus.FORBIDDEN,
         code: 'EMAIL_NOT_VERIFIED',
@@ -98,6 +190,23 @@ export class AuthService {
 
     // Generate token
     const token = this.generateToken(user.id, user.email, user.role);
+
+    void this.monitoringService?.recordActivity({
+      source: 'BACKEND_RENDER',
+      category: 'AUTH',
+      action: 'USER_LOGIN_SUCCESS',
+      actorUserId: user.id,
+      actorEmail: user.email,
+      actorRole: user.role,
+      method: 'POST',
+      path: '/api/auth/login',
+      statusCode: 200,
+      outcome: 'SUCCESS',
+      ipAddress: reqMeta?.ipAddress,
+      userAgent: reqMeta?.userAgent,
+      message: `${user.role} ${user.email} signed in successfully`,
+      metadata: { name: user.name },
+    });
 
     return {
       message: 'Login successful',

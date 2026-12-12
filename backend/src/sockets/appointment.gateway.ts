@@ -51,6 +51,7 @@ export type SocketEventName = (typeof SOCKET_EVENTS)[keyof typeof SOCKET_EVENTS]
 
 export const buildDoctorRoom = (doctorId: string) => `doctor:${doctorId}`;
 export const buildPatientRoom = (patientId: string) => `patient:${patientId}`;
+export const ADMIN_MONITOR_ROOM = 'admin:monitor';
 
 // ─── Gateway ──────────────────────────────────────────────────────────────────
 
@@ -82,6 +83,7 @@ export class AppointmentGateway
   private readonly server: Server;
 
   private readonly logger = new Logger(AppointmentGateway.name);
+  private connectedSockets = new Set<string>();
 
   constructor(
     private readonly jwtService: JwtService,
@@ -128,6 +130,7 @@ export class AppointmentGateway
       client.data.userId = payload.sub;
       client.data.role = payload.role;
       client.data.email = payload.email;
+      this.connectedSockets.add(client.id);
 
       this.logger.log(
         `[Connect] Socket ${client.id} authenticated — user ${payload.sub} (${payload.role})`,
@@ -141,6 +144,7 @@ export class AppointmentGateway
   }
 
   handleDisconnect(client: Socket): void {
+    this.connectedSockets.delete(client.id);
     this.logger.log(
       `[Disconnect] Socket ${client.id} disconnected — user ${client.data?.userId ?? 'unknown'}`,
     );
@@ -167,14 +171,19 @@ export class AppointmentGateway
 
     const wantsDoctorRoom = room.startsWith('doctor:');
     const wantsPatientRoom = room.startsWith('patient:');
+    const wantsAdminMonitorRoom = room === ADMIN_MONITOR_ROOM;
 
-    if (!wantsDoctorRoom && !wantsPatientRoom) {
+    if (!wantsDoctorRoom && !wantsPatientRoom && !wantsAdminMonitorRoom) {
       return { success: false, message: 'Unknown room format' };
     }
 
     if (isAdmin) {
       void client.join(room);
       return { success: true, message: `Admin joined room ${room}` };
+    }
+
+    if (wantsAdminMonitorRoom) {
+      return { success: false, message: 'Unauthorized: Admin role required' };
     }
 
     if (isDoctor) {
@@ -271,5 +280,24 @@ export class AppointmentGateway
     const patientRoom = buildPatientRoom(patientId);
     this.logger.log(`[Emit] check_in.request → room [${patientRoom}]`);
     this.server.to(patientRoom).emit(SOCKET_EVENTS.CHECK_IN_REQUEST, payload);
+  }
+
+  // ─── Admin Live Monitoring Broadcasts ──────────────────────────────────────
+
+  emitMonitorEvent(payload: any): void {
+    if (!this.server) return;
+    this.server.to(ADMIN_MONITOR_ROOM).emit('monitor.event', payload);
+  }
+
+  emitMonitorServiceStatus(payload: any): void {
+    if (!this.server) return;
+    this.server.to(ADMIN_MONITOR_ROOM).emit('monitor.service_status', payload);
+  }
+
+  getConnectionStats() {
+    return {
+      namespace: '/appointments',
+      activeConnections: this.connectedSockets.size,
+    };
   }
 }

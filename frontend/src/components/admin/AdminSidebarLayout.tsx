@@ -12,6 +12,7 @@ import {
   Menu,
   X,
   Plane,
+  Activity,
 } from 'lucide-react';
 import { SessionUser } from '@/types';
 import { adminLogout } from '@/lib/api/admin';
@@ -50,6 +51,12 @@ export function AdminSidebarLayout({ user, children }: AdminSidebarLayoutProps) 
       href: '/admin/dashboard',
       icon: LayoutDashboard,
       active: pathname === '/admin/dashboard',
+    },
+    {
+      label: 'System Monitor',
+      href: '/admin/monitor',
+      icon: Activity,
+      active: pathname.startsWith('/admin/monitor'),
     },
     {
       label: 'Doctor Verifications',

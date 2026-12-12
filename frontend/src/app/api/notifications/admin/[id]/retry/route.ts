@@ -8,7 +8,7 @@ export async function POST(
 ) {
   try {
     const { token, user } = await getSession();
-    if (!token || !user || user.role !== 'DOCTOR') {
+    if (!token || !user || (user.role !== 'ADMIN' && user.role !== 'DOCTOR')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

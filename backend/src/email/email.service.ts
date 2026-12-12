@@ -1,7 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 import { formatTime, formatDate } from '../common/utils/appointment.utils';
+import { MonitoringService } from '../monitoring/monitoring.service';
 
 // ─── Inline SVG Icons for HTML Email Clients ─────────────────────────────────
 const SVG_ICONS = {
@@ -150,7 +151,11 @@ export class EmailService {
   private fromName: string;
   private appBaseUrl: string;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional()
+    private readonly monitoringService?: MonitoringService,
+  ) {
     this.apiKey = this.configService.get<string>('BREVO_API_KEY') || null;
     this.fromEmail =
       this.configService.get<string>('BREVO_FROM_EMAIL') ||
@@ -236,23 +241,46 @@ export class EmailService {
       };
 
       if (!response.ok) {
-        this.logger.error(
-          `Brevo API returned error status ${response.status}: ${result?.message ?? JSON.stringify(result)}`,
-        );
+        const errMsg = `Brevo API returned error status ${response.status}: ${result?.message ?? JSON.stringify(result)}`;
+        this.logger.error(errMsg);
+        void this.monitoringService?.reportServiceFailure('EMAIL_SERVICE', errMsg, {
+          errorCode: `BREVO_${response.status}`,
+          severity: response.status >= 500 || response.status === 401 ? 'CRITICAL' : 'DEGRADED',
+          details: { to, subject, statusCode: response.status },
+        });
         return false;
       }
 
       if (result?.code && result.code !== 'success') {
-        this.logger.error(`Brevo API soft error: ${result.message}`);
+        const errMsg = `Brevo API soft error: ${result.message}`;
+        this.logger.error(errMsg);
+        void this.monitoringService?.reportServiceFailure('EMAIL_SERVICE', errMsg, {
+          errorCode: result.code,
+          severity: 'DEGRADED',
+          details: { to, subject },
+        });
         return false;
       }
 
       this.logger.log(
         `Email sent successfully to ${to} via Brevo. Message ID: ${result?.messageId}`,
       );
+      void this.monitoringService?.reportServiceRecovery('EMAIL_SERVICE', null, {
+        provider: 'Brevo SMTP/API',
+        mode: 'live',
+      });
       return true;
     } catch (error: any) {
       this.logger.error(`Failed to send email to ${to}: ${error.message}`);
+      void this.monitoringService?.reportServiceFailure(
+        'EMAIL_SERVICE',
+        `Email delivery exception: ${error.message}`,
+        {
+          errorCode: error?.code || 'EMAIL_NETWORK_ERROR',
+          severity: 'CRITICAL',
+          details: { to, subject },
+        },
+      );
       return false;
     }
   }

@@ -21,6 +21,9 @@ import { DoctorVerification } from './doctor/entities/doctor-verification.entity
 import { AdminAuditLog } from './admin/entities/admin-audit-log.entity';
 import { Receptionist } from './receptionist/entities/receptionist.entity';
 import { PatientMedicalHistoryLog } from './patient/entities/patient-medical-history-log.entity';
+import { SystemActivityLog } from './monitoring/entities/system-activity-log.entity';
+import { ServiceIncident } from './monitoring/entities/service-incident.entity';
+import { ServiceHeartbeat } from './monitoring/entities/service-heartbeat.entity';
 
 config();
 
@@ -48,6 +51,9 @@ const shared: DataSourceOptions = {
     AdminAuditLog,
     Receptionist,
     PatientMedicalHistoryLog,
+    SystemActivityLog,
+    ServiceIncident,
+    ServiceHeartbeat,
   ],
   migrations: [__dirname + '/migrations/*.{js,ts}'],
   ssl:

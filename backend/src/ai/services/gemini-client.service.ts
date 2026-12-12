@@ -1,9 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   GeminiGenerateRequest,
   GeminiGenerateResponse,
 } from '../interfaces/gemini.interface';
+import { MonitoringService } from '../../monitoring/monitoring.service';
 
 @Injectable()
 export class GeminiClientService {
@@ -27,7 +28,11 @@ export class GeminiClientService {
   private readonly temporaryCooldownModels = new Map<string, number>();
   private preferredModel: string | null = null;
 
-  constructor(private readonly configService: ConfigService) {
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional()
+    private readonly monitoringService?: MonitoringService,
+  ) {
     this.apiKey = this.configService.get<string>('GEMINI_API_KEY') || '';
     this.primaryModel =
       this.configService.get<string>('GEMINI_MODEL') || 'gemini-2.0-flash';
@@ -116,6 +121,10 @@ export class GeminiClientService {
             // Remember this working model for future calls to eliminate failover latency
             this.preferredModel = model;
             this.temporaryCooldownModels.delete(model);
+            void this.monitoringService?.reportServiceRecovery('AI_ASSISTANT', null, {
+              provider: 'Google Gemini Free Tier',
+              activeModel: model,
+            });
             return data;
           }
 
@@ -188,12 +197,27 @@ export class GeminiClientService {
       }
     }
 
-    return {
-      error: lastError || {
-        code: 503,
-        message: 'AI request failed across all free candidate models.',
-        status: 'UNAVAILABLE',
+    const finalErr = lastError || {
+      code: 503,
+      message: 'AI request failed across all free candidate models.',
+      status: 'UNAVAILABLE',
+    };
+
+    void this.monitoringService?.reportServiceFailure(
+      'AI_ASSISTANT',
+      finalErr.message || 'All Gemini free-tier candidate models failed or hit rate limit',
+      {
+        errorCode: String(finalErr.code || 'GEMINI_UNAVAILABLE'),
+        severity: 'DEGRADED',
+        details: {
+          candidateModelsTried: candidateModels,
+          cooldownCount: this.temporaryCooldownModels.size,
+        },
       },
+    );
+
+    return {
+      error: finalErr,
     };
   }
 }

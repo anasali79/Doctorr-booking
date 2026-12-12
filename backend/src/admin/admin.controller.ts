@@ -6,6 +6,7 @@ import {
   Param,
   Body,
   Query,
+  Req,
   Res,
   HttpCode,
   HttpStatus,
@@ -15,7 +16,7 @@ import {
   StreamableFile,
   Header,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createReadStream } from 'fs';
@@ -34,13 +35,23 @@ export class AdminController {
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() body: { email: string; password: string },
+    @Req() req: Request,
     @Res() res: Response,
   ) {
     if (!body.email || !body.password) {
       throw new BadRequestException('Email and password are required');
     }
 
-    const result = await this.adminService.login(body.email, body.password);
+    const xff = req.headers['x-forwarded-for'];
+    const ipAddress =
+      typeof xff === 'string' && xff.trim()
+        ? xff.split(',')[0].trim()
+        : req.ip || req.socket?.remoteAddress || null;
+
+    const result = await this.adminService.login(body.email, body.password, {
+      ipAddress,
+      userAgent: (req.headers['user-agent'] as string) || null,
+    });
 
     const isProd = process.env.NODE_ENV === 'production';
     res.cookie('admin_token', result.token, {

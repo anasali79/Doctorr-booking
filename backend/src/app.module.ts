@@ -18,6 +18,7 @@ import { PrescriptionModule } from './prescription/prescription.module';
 import { AdminModule } from './admin/admin.module';
 import { AiModule } from './ai/ai.module';
 import { ReceptionistModule } from './receptionist/receptionist.module';
+import { MonitoringModule } from './monitoring/monitoring.module';
 
 @Module({
   controllers: [AppController],
@@ -48,6 +49,7 @@ import { ReceptionistModule } from './receptionist/receptionist.module';
     PrescriptionModule,
     AdminModule,
     AiModule,
+    MonitoringModule,
   ],
 })
 export class AppModule {}

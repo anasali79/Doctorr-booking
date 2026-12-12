@@ -5,7 +5,7 @@ import { apiFetch, ApiError } from '@/lib/api/client';
 export async function GET(req: NextRequest) {
   try {
     const { token, user } = await getSession();
-    if (!token || !user || user.role !== 'DOCTOR') {
+    if (!token || !user || (user.role !== 'ADMIN' && user.role !== 'DOCTOR')) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

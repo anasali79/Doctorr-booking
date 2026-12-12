@@ -15,6 +15,7 @@ import {
   ShieldCheck,
   ArrowRight,
   Plane,
+  Activity,
 } from 'lucide-react';
 
 export const dynamic = 'force-dynamic';
@@ -150,15 +151,28 @@ export default async function AdminDashboardPage() {
           </p>
         </div>
 
-        {stats.pendingVerifications > 0 && (
-          <Link href="/admin/doctors?status=PENDING">
-            <Button className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-2">
-              <Clock className="w-4 h-4" />
-              <span>Review {stats.pendingVerifications} Pending Application{stats.pendingVerifications > 1 ? 's' : ''}</span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Link href="/admin/monitor">
+            <Button
+              variant="outline"
+              className="border-blue-200 bg-blue-50/70 text-[#0066cc] hover:bg-blue-100 font-bold text-xs rounded-xl shadow-xs flex items-center gap-2"
+            >
+              <Activity className="w-4 h-4" />
+              <span>System & Activity Monitor</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </Button>
           </Link>
-        )}
+
+          {stats.pendingVerifications > 0 && (
+            <Link href="/admin/doctors?status=PENDING">
+              <Button className="bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs rounded-xl shadow-xs flex items-center gap-2">
+                <Clock className="w-4 h-4" />
+                <span>Review {stats.pendingVerifications} Pending Application{stats.pendingVerifications > 1 ? 's' : ''}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Primary KPI Grid */}

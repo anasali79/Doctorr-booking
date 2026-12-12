@@ -20,6 +20,8 @@ import { WhatsAppProvider } from './providers/whatsapp.provider';
 import { SmsProvider } from './providers/sms.provider';
 import { renderNotificationTemplate } from './templates/notification.templates';
 import { ConfigService } from '@nestjs/config';
+import { MonitoringService } from '../monitoring/monitoring.service';
+import type { MonitoredServiceName } from '../monitoring/entities/service-incident.entity';
 
 // Exponential backoff retry delays (ms): 30s, 2m, 10m
 const RETRY_DELAYS_MS = [30 * 1000, 2 * 60 * 1000, 10 * 60 * 1000];
@@ -49,6 +51,9 @@ export class NotificationDispatcher {
     @Optional()
     @InjectRepository(Doctor)
     private readonly doctorRepo?: Repository<Doctor>,
+
+    @Optional()
+    private readonly monitoringService?: MonitoringService,
   ) {
     this.appBaseUrl =
       this.configService.get<string>('APP_BASE_URL') ||
@@ -195,10 +200,23 @@ export class NotificationDispatcher {
 
         if (result.status === DeliveryStatus.SENT || result.status === DeliveryStatus.ACCEPTED) {
           delivery.sentAt = new Date();
+          this.reportChannelOutcome(channel, true);
         } else if (result.status === DeliveryStatus.DELIVERED) {
           delivery.sentAt = delivery.sentAt || new Date();
           delivery.deliveredAt = new Date();
+          this.reportChannelOutcome(channel, true);
         } else if (result.status === DeliveryStatus.FAILED) {
+          if (
+            result.errorCode !== 'NOT_CONFIGURED' &&
+            result.errorCode !== 'WHITELIST_BLOCKED'
+          ) {
+            this.reportChannelOutcome(
+              channel,
+              false,
+              result.errorMessage || `Channel ${channel} delivery failed`,
+              result.errorCode,
+            );
+          }
           if (result.isTransient && delivery.retryCount < delivery.maxRetries) {
             delivery.status = DeliveryStatus.RETRY_PENDING;
             const delayMs = RETRY_DELAYS_MS[delivery.retryCount] || 10 * 60 * 1000;
@@ -235,6 +253,30 @@ export class NotificationDispatcher {
     }
 
     return channelResults;
+  }
+
+  private reportChannelOutcome(
+    channel: NotificationChannel,
+    success: boolean,
+    reason?: string | null,
+    errorCode?: string | null,
+  ) {
+    if (!this.monitoringService) return;
+    let serviceName: MonitoredServiceName | null = null;
+    if (channel === NotificationChannel.WHATSAPP) serviceName = 'WHATSAPP_SERVICE';
+    else if (channel === NotificationChannel.SMS) serviceName = 'SMS_SERVICE';
+    else if (channel === NotificationChannel.EMAIL) serviceName = 'EMAIL_SERVICE';
+    if (!serviceName) return;
+
+    if (success) {
+      void this.monitoringService.reportServiceRecovery(serviceName);
+    } else {
+      void this.monitoringService.reportServiceFailure(
+        serviceName,
+        reason || `${channel} delivery failed`,
+        { errorCode: errorCode || `${channel}_FAILED`, severity: 'DEGRADED' },
+      );
+    }
   }
 
   private async executeProvider(channel: NotificationChannel, options: any): Promise<ChannelSendResult> {

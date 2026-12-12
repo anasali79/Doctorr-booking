@@ -3,6 +3,7 @@ import { RequestMethod, ValidationPipe } from '@nestjs/common';
 import { AppModule } from './app.module';
 import cookieParser from 'cookie-parser';
 import { GlobalExceptionFilter } from './common/filters/http-exception.filter';
+import { MonitoringService } from './monitoring/monitoring.service';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { rawBody: true });
@@ -26,7 +27,8 @@ async function bootstrap() {
   );
 
   // Global exception filter — consistent JSON error responses, no server crashes
-  app.useGlobalFilters(new GlobalExceptionFilter());
+  const monitoringService = app.get(MonitoringService, { strict: false });
+  app.useGlobalFilters(new GlobalExceptionFilter(monitoringService));
 
   const rawClientUrl = process.env.CLIENT_URL || '';
   const configuredOrigins = rawClientUrl

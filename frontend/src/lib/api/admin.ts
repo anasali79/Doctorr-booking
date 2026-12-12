@@ -154,3 +154,34 @@ export async function rejectDoctorLeave(leaveId: string, reason?: string, token?
     token,
   });
 }
+
+// ─── System Monitoring APIs ──────────────────────────────────────────────────
+
+export async function getAdminMonitorOverview(token?: string) {
+  return apiFetch<any>('/api/admin/monitor/overview', {
+    token,
+    skipCache: true,
+  } as any);
+}
+
+export async function getAdminMonitorLogs(
+  params?: Record<string, string | number | undefined>,
+  token?: string,
+) {
+  return apiFetch<any>('/api/admin/monitor/logs', {
+    params,
+    token,
+    skipCache: true,
+  } as any);
+}
+
+export async function getAdminMonitorIncidents(
+  params?: Record<string, string | number | undefined>,
+  token?: string,
+) {
+  return apiFetch<any>('/api/admin/monitor/incidents', {
+    params,
+    token,
+    skipCache: true,
+  } as any);
+}

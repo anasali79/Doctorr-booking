@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import { Toaster } from 'sonner';
+import { FrontendMonitorProvider } from '@/components/common/FrontendMonitorProvider';
 import './globals.css';
 
 const inter = Inter({
@@ -31,6 +32,7 @@ export default function RootLayout({
       >
         <div className="pointer-events-none fixed inset-0 -z-10 bg-ambient-light-mesh opacity-90" />
         <Toaster position="top-right" closeButton expand={false} richColors />
+        <FrontendMonitorProvider />
         {children}
       </body>
     </html>

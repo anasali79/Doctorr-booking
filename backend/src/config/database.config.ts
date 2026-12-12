@@ -21,6 +21,9 @@ import { AdminAuditLog } from '../admin/entities/admin-audit-log.entity';
 import { AppointmentRescheduleRequest } from '../appointment/entities/appointment-reschedule-request.entity';
 import { Receptionist } from '../receptionist/entities/receptionist.entity';
 import { PatientMedicalHistoryLog } from '../patient/entities/patient-medical-history-log.entity';
+import { SystemActivityLog } from '../monitoring/entities/system-activity-log.entity';
+import { ServiceIncident } from '../monitoring/entities/service-incident.entity';
+import { ServiceHeartbeat } from '../monitoring/entities/service-heartbeat.entity';
 
 export function getDatabaseConfig(config: ConfigService): TypeOrmModuleOptions {
   const databaseUrl = config.get<string>('DATABASE_URL');
@@ -50,6 +53,9 @@ export function getDatabaseConfig(config: ConfigService): TypeOrmModuleOptions {
       AppointmentRescheduleRequest,
       Receptionist,
       PatientMedicalHistoryLog,
+      SystemActivityLog,
+      ServiceIncident,
+      ServiceHeartbeat,
     ],
     synchronize: false,
     migrations: [__dirname + '/../migrations/*.{js,ts}'],
